@@ -312,8 +312,8 @@ Stack: Deno + TypeScript. MVP = Problem / Recipe / Verification triangle.
 
 ## Audit record
 
-- 2026-08-14: full code review against Corpus Spec v0.3.0. Findings moved to Phases
-  7-12. HIGH: replay not wired, no content negotiation, no body limit,
+- 2026-08-14: full code review against Corpus Spec v0.3.0. Findings moved to
+  Phases 7-12. HIGH: replay not wired, no content negotiation, no body limit,
   orphan-block risk, dead scaffolding. MEDIUM: no shutdown, origin-based links,
   wildcard bind + wrong log, lax by-node-id paths, no observability.
 - 2026-08-14: improvement audit. Found and fixed: Verification bypass via

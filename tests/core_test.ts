@@ -134,7 +134,10 @@ Deno.test("signature binds node_id to payload", () => {
   const signed = signNode(keyedNode, secretKeyHex);
   const rebound: Node = {
     ...signed,
-    corpus: { ...signed.corpus, node_id: "0190c0a0-0000-7000-8000-000000000999" },
+    corpus: {
+      ...signed.corpus,
+      node_id: "0190c0a0-0000-7000-8000-000000000999",
+    },
   };
   assertEquals(verifyNodeSignature(rebound), false);
 });

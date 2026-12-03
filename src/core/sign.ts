@@ -6,7 +6,7 @@ import {
   verify,
 } from "node:crypto";
 import { Buffer } from "node:buffer";
-import type { Node, Corpus } from "./types.ts";
+import type { Corpus, Node } from "./types.ts";
 import { canonicalBytes } from "./serialize.ts";
 
 const PKCS8_PREFIX = new Uint8Array([

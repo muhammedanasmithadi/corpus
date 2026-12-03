@@ -86,19 +86,20 @@ Every node MUST contain the following top-level fields:
 - `corpus.node_type` — MUST be one of the eight types listed in 2.1.
 - `corpus.node_id` — MUST be a UUIDv7. It identifies the logical node across
   versions.
-- `corpus.supersedes_cid` — MUST be the IPLD link to the previous version of this
-  node. It MUST be omitted on the first version. The resulting chain MUST NOT
-  contain a cycle. It MUST reference a version whose `attribution.public_key`
-  matches this node's author key. A version whose `supersedes_cid` references a
-  version by a different author is quarantined: it does not advance the lineage
-  head, and The Corpus MUST mark it `effective_status` `disputed`.
+- `corpus.supersedes_cid` — MUST be the IPLD link to the previous version of
+  this node. It MUST be omitted on the first version. The resulting chain MUST
+  NOT contain a cycle. It MUST reference a version whose
+  `attribution.public_key` matches this node's author key. A version whose
+  `supersedes_cid` references a version by a different author is quarantined: it
+  does not advance the lineage head, and The Corpus MUST mark it
+  `effective_status` `disputed`.
 - `corpus.knowledge_lifecycle.status` — MUST be one of `active`, `deprecated`,
   `disputed`, `draft`.
 - `corpus.knowledge_lifecycle.last_verified` — ISO 8601 timestamp of the most
   recent verification.
-- `corpus.knowledge_lifecycle.deprecation_triggers` — Array of conditions that MAY
-  invalidate this node when matched by The Corpus indexers. `condition` MUST be
-  a predicate in the declared scheme (for example `>= 3.0.0` or `>= 128`).
+- `corpus.knowledge_lifecycle.deprecation_triggers` — Array of conditions that
+  MAY invalidate this node when matched by The Corpus indexers. `condition` MUST
+  be a predicate in the declared scheme (for example `>= 3.0.0` or `>= 128`).
   `versioning_scheme` MUST be one of `semver`, `calver`, `year`, `custom`. It
   defaults to `semver`. For `custom`, the index MUST define and document the
   evaluator.
@@ -110,8 +111,8 @@ Every node MUST contain the following top-level fields:
   `agent_context`). A corpus of nodes signed by ephemeral agent-held keys
   fragments into many lineages; consumers then select the best-verified node for
   a problem at query time.
-- `corpus.attribution.signature` — Ed25519 signature of the canonical serialization
-  defined in 8.1.
+- `corpus.attribution.signature` — Ed25519 signature of the canonical
+  serialization defined in 8.1.
 
 **Lifecycle transitions:**
 
@@ -301,8 +302,8 @@ Problem.
 - The index MUST reject a receipt where `total` does not equal
   `passed + failed`, or `total` does not equal `cases.length`.
 - `valid_until` MAY be omitted. A receipt without `valid_until` does not expire.
-- The node MUST be signed per 8.1. The node's `corpus.attribution` identifies the
-  verifier.
+- The node MUST be signed per 8.1. The node's `corpus.attribution` identifies
+  the verifier.
 - A Verification Receipt MAY target a Recipe before any node links that Recipe.
 - A Solution MUST receive at least two independent Verification Receipts before
   its `confidence_score` MAY be set above 0.5.
@@ -716,7 +717,8 @@ Content-Type: application/vnd.api+json
 - The Corpus MUST validate the payload against the JSON Schema for the declared
   `node_type`. The schema is available at the `schemas` link from the entry
   point (5.3).
-- The Corpus MUST verify the Ed25519 signature in `corpus.attribution.signature`.
+- The Corpus MUST verify the Ed25519 signature in
+  `corpus.attribution.signature`.
 - If validation fails, The Corpus MUST return `422 Unprocessable Entity` with a
   JSON:API `errors` array detailing every failure.
 - On success, The Corpus MUST return `201 Created` with the stored node and its
@@ -916,8 +918,9 @@ A Verification Receipt MUST contain:
   values sign them.
 - The author of a Solution MUST NOT author a Verification for their own
   Solution.
-- The index MUST reject a Verification node whose `corpus.attribution.public_key`
-  equals the target Recipe's `corpus.attribution.public_key`.
+- The index MUST reject a Verification node whose
+  `corpus.attribution.public_key` equals the target Recipe's
+  `corpus.attribution.public_key`.
 - Receipts that share the same `environment_hash` MUST count as one independent
   source.
 - Key diversity alone cannot prevent Sybil attacks. One operator can sign

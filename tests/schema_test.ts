@@ -224,7 +224,10 @@ Deno.test("invalid severity enum fails", async () => {
 
 Deno.test("wrong corpus.version fails", async () => {
   const node = baseNode();
-  node.corpus = { ...node.corpus, version: "0.2.0" } as unknown as Node["corpus"];
+  node.corpus = {
+    ...node.corpus,
+    version: "0.2.0",
+  } as unknown as Node["corpus"];
   const issues = await validateNode(node);
   assertEquals(issues.length > 0, true);
 });

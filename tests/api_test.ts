@@ -2222,7 +2222,8 @@ Deno.test("GET /nodes/{cid}/{relationship} returns 404 for unknown relationship 
 });
 
 Deno.test("GET /nodes/{cid}/{relationship} returns 200 for valid relationship name", async () => {
-  const { handler, recipeCid, problemCid, dir } = await makeServer();
+  const { handler, recipeCid, problemCid: _problemCid, dir } =
+    await makeServer();
   const res = await req(handler, `/nodes/${recipeCid}/problems`);
   assertEquals(res.status, 200);
   const body = await res.json();
@@ -2231,7 +2232,8 @@ Deno.test("GET /nodes/{cid}/{relationship} returns 200 for valid relationship na
 });
 
 Deno.test("POST /agent/query excludes superseded non-head nodes", async () => {
-  const { handler, ingest, authorKey, verifierKey, dir } = await makeAgentServer();
+  const { handler, ingest, authorKey, verifierKey, dir } =
+    await makeAgentServer();
   const nodeId = (await import("../src/core/uuidv7.ts")).uuidv7();
   const recipeV1 = signed(
     recipeNode(authorKey.publicKeyHex, { nodeId, title: "old approach" }),

@@ -100,7 +100,44 @@ const searchInput = document.getElementById("search");
 let searchTimer = null;
 let renderToken = 0;
 
+/* ---------- theme ---------- */
+
+function getPreferredTheme() {
+  const stored = localStorage.getItem("corpus-theme");
+  if (stored === "light" || stored === "dark") return stored;
+  return globalThis.matchMedia("(prefers-color-scheme: light)").matches
+    ? "light"
+    : "dark";
+}
+
+function applyTheme(theme) {
+  document.documentElement.setAttribute("data-theme", theme);
+  const hljsLink = document.getElementById("hljs-theme");
+  if (hljsLink) {
+    hljsLink.href = theme === "light"
+      ? "https://cdn.jsdelivr.net/gh/highlightjs/cdn-release@11.11.1/build/styles/github.min.css"
+      : "https://cdn.jsdelivr.net/gh/highlightjs/cdn-release@11.11.1/build/styles/github-dark.min.css";
+  }
+}
+
+applyTheme(getPreferredTheme());
+
+document.getElementById("theme-toggle")?.addEventListener("click", () => {
+  const current = document.documentElement.getAttribute("data-theme");
+  const next = current === "dark" ? "light" : "dark";
+  localStorage.setItem("corpus-theme", next);
+  applyTheme(next);
+});
+
 /* ---------- helpers ---------- */
+
+function highlightCodeBlocks() {
+  if (typeof hljs !== "undefined") {
+    document.querySelectorAll("pre code").forEach((block) => {
+      hljs.highlightElement(block);
+    });
+  }
+}
 
 function esc(value) {
   return String(value ?? "").replace(/[&<>"']/g, (c) =>
@@ -231,6 +268,23 @@ function titleForIncluded(includedById, cid) {
 
 function collectPayloadCids(payload) {
   const cids = new Set();
+  const v = payload.verification;
+  if (v) {
+    if (v.target?.problem_id?.["/"]) cids.add(v.target.problem_id["/"]);
+    if (v.target?.solution_id?.["/"]) cids.add(v.target.solution_id["/"]);
+  }
+  const recipe = payload.recipe;
+  if (recipe) {
+    for (const p of (recipe.prerequisites ?? [])) {
+      if (p.node?.["/"]) cids.add(p.node["/"]);
+    }
+  }
+  const guide = payload.guide;
+  if (guide) {
+    for (const p of (guide.prerequisites ?? [])) {
+      if (p.node?.["/"]) cids.add(p.node["/"]);
+    }
+  }
   const imp = payload.improvement;
   if (imp) {
     for (const phase of (imp.implementation?.phases ?? [])) {
@@ -405,7 +459,9 @@ function renderSteps(steps) {
 
 function renderStepCode(code, id) {
   if (typeof code === "string") {
-    return `<pre class="codeblock" id="code-${esc(id)}">${esc(code)}</pre>`;
+    return `<pre class="codeblock" id="code-${esc(id)}"><code>${
+      esc(code)
+    }</code></pre>`;
   }
   return renderCode(code, id);
 }
@@ -413,6 +469,7 @@ function renderStepCode(code, id) {
 function renderCode(code, id) {
   const lang = code?.language ?? "text";
   const framework = code?.framework;
+  const body = code?.body ?? "";
   return `
     <div class="codeblock-wrap">
       <div class="codeblock-head">
@@ -423,7 +480,9 @@ function renderCode(code, id) {
           ${icon("copy")} Copy
         </button>
       </div>
-      <pre class="codeblock" id="code-${esc(id)}">${esc(code?.body ?? "")}</pre>
+      <pre class="codeblock" id="code-${esc(id)}"><code class="language-${
+    esc(lang)
+  }">${esc(body)}</code></pre>
     </div>`;
 }
 
@@ -803,7 +862,14 @@ function renderSolvedProblemsPanel(problems) {
     </div>`;
 }
 
-function metadataPanel(resource, lifecycle, attribution, versions, currentCid) {
+function metadataPanel(
+  resource,
+  lifecycle,
+  attribution,
+  versions,
+  currentCid,
+  includedById = new Map(),
+) {
   const meta = resource.meta ?? {};
   const corpus = resource.attributes?.corpus ?? {};
   const confidence = meta.confidence_score;
@@ -850,7 +916,7 @@ function metadataPanel(resource, lifecycle, attribution, versions, currentCid) {
       ${
     sup
       ? `<div class="meta-row"><span class="k">Supersedes</span><span class="v">${
-        cidLinkOrText(sup)
+        nodeLink(sup, titleForIncluded(includedById, sup))
       }</span></div>`
       : ""
   }
@@ -921,7 +987,7 @@ function relationshipsPanel(resource, includedById = new Map()) {
               </li>`;
         }
         return `<li>${
-          nodeLink(r.id, `${esc(r.type)} ${esc(shortCid(r.id))}`)
+          nodeLink(r.id, titleForIncluded(includedById, r.id))
         }</li>`;
       }).join("")
     }
@@ -1063,11 +1129,11 @@ async function renderDetail(cid) {
     const bodyHtml = payload.problem
       ? renderProblem(payload.problem)
       : payload.recipe
-      ? renderRecipe(payload.recipe)
+      ? renderRecipe(payload.recipe, includedById)
       : payload.guide
-      ? renderGuide(payload.guide)
+      ? renderGuide(payload.guide, includedById)
       : payload.verification
-      ? renderVerification(payload.verification)
+      ? renderVerification(payload.verification, includedById)
       : payload.reference
       ? renderReference(payload.reference)
       : payload.comparison
@@ -1077,6 +1143,14 @@ async function renderDetail(cid) {
       : payload.blueprint
       ? renderBlueprint(payload.blueprint, includedById)
       : `<p style="color:var(--text-muted)">No readable body.</p>`;
+
+    const isGuide = !!payload.guide;
+    const guideToc = isGuide && typeof bodyHtml === "object"
+      ? bodyHtml.toc
+      : "";
+    const guideBody = isGuide && typeof bodyHtml === "object"
+      ? bodyHtml.body
+      : (typeof bodyHtml === "string" ? bodyHtml : "");
 
     const articleMeta = `
       <span class="item">${icon("clock")}${esc(fmtDate(meta.created_at))}</span>
@@ -1101,17 +1175,34 @@ async function renderDetail(cid) {
         ? `<p class="lead">${esc(snippetOf(resource))}</p>`
         : ""
     }
-              <div class="article-meta">${articleMeta}</div>
+              <div class="article-meta">${articleMeta}
+                <button class="copy-link-btn" data-copy-link title="Copy link to this node">
+                  ${icon("external")} Copy link
+                </button>
+              </div>
             </header>
             <div class="article-body">
-              ${bodyHtml}
+              ${
+      isGuide
+        ? `<div class="guide-layout"><div class="guide-toc">${guideToc}</div><div class="guide-article">`
+        : ""
+    }
+              ${isGuide ? guideBody : bodyHtml}
+              ${isGuide ? "</div></div>" : ""}
             </div>
           </article>
           ${renderReceiptsPanel(receipts)}
         </div>
         <aside class="sidebar">
           ${
-      metadataPanel(resource, lifecycle, attribution, versions, resource.id)
+      metadataPanel(
+        resource,
+        lifecycle,
+        attribution,
+        versions,
+        resource.id,
+        includedById,
+      )
     }
           ${relationshipsPanel(resource, includedById)}
           ${renderSolvedProblemsPanel(solvedProblems)}
@@ -1120,6 +1211,8 @@ async function renderDetail(cid) {
       </div>`;
 
     bindCopyButtons();
+    highlightCodeBlocks();
+    bindGuideToc();
   } catch (err) {
     if (token !== renderToken) return;
     view.innerHTML = `
@@ -1146,6 +1239,18 @@ function bindCopyButtons() {
       }
     });
   }
+  for (const btn of view.querySelectorAll("[data-copy-link]")) {
+    btn.addEventListener("click", async () => {
+      try {
+        await navigator.clipboard.writeText(globalThis.location.href);
+        const prev = btn.innerHTML;
+        btn.innerHTML = `${icon("copy")} Copied!`;
+        setTimeout(() => (btn.innerHTML = prev), 1200);
+      } catch {
+        /* clipboard unavailable */
+      }
+    });
+  }
   for (const btn of view.querySelectorAll("[data-copy]")) {
     btn.addEventListener("click", async () => {
       const pre = view.querySelector(`#code-${esc(btn.dataset.copy)}`);
@@ -1161,6 +1266,30 @@ function bindCopyButtons() {
       }
     });
   }
+}
+
+function bindGuideToc() {
+  const tocItems = view.querySelectorAll(".toc li[data-target]");
+  if (!tocItems.length) return;
+  const headings = [];
+  for (const item of tocItems) {
+    const id = item.getAttribute("data-target");
+    const h = document.getElementById(id);
+    if (h) headings.push({ el: h, li: item });
+  }
+  if (!headings.length) return;
+  const observer = new IntersectionObserver(
+    (entries) => {
+      for (const entry of entries) {
+        const match = headings.find((h) => h.el === entry.target);
+        if (match) {
+          match.li.classList.toggle("active", entry.isIntersecting);
+        }
+      }
+    },
+    { rootMargin: "-80px 0px -70% 0px", threshold: 0 },
+  );
+  for (const h of headings) observer.observe(h.el);
 }
 
 /* ---------- payload renderers ---------- */
@@ -1244,7 +1373,7 @@ function renderProblem(problem) {
   return parts.join("");
 }
 
-function renderRecipe(recipe) {
+function renderRecipe(recipe, includedById = new Map()) {
   const code = recipe.code ?? {};
   const parts = [];
 
@@ -1257,7 +1386,14 @@ function renderRecipe(recipe) {
       `<h2>Prerequisites</h2><ul>${
         recipe.prerequisites.map((p) =>
           `<li>${esc(p.description)}${
-            p.node ? ` — ${nodeLink(p.node["/"])}` : ""
+            p.node
+              ? ` — ${
+                nodeLink(
+                  p.node["/"],
+                  titleForIncluded(includedById, p.node["/"]),
+                )
+              }`
+              : ""
           }</li>`
         ).join("")
       }</ul>`,
@@ -1303,22 +1439,25 @@ function epistemicPill(status) {
   }</span>`;
 }
 
-function renderGuide(guide) {
+function renderGuide(guide, includedById = new Map()) {
   const sections = guide.sections ?? [];
-  const parts = [];
+  const tocParts = [];
+  const bodyParts = [];
 
-  if (guide.summary) parts.push(`<p>${esc(guide.summary)}</p>`);
+  if (guide.summary) bodyParts.push(`<p>${esc(guide.summary)}</p>`);
 
-  parts.push(`<p>${epistemicPill(guide.epistemic_status)}</p>`);
+  bodyParts.push(`<p>${epistemicPill(guide.epistemic_status)}</p>`);
 
   if (sections.length >= 3) {
-    parts.push(`
+    tocParts.push(`
       <div class="toc">
         <h4>In this guide</h4>
         <ol>
           ${
       sections.map((s, i) =>
-        `<li><a href="#guide-sec-${i + 1}">${esc(s.heading)}</a></li>`
+        `<li data-target="guide-sec-${i + 1}"><a href="#guide-sec-${i + 1}">${
+          esc(s.heading)
+        }</a></li>`
       ).join("")
     }
         </ol>
@@ -1326,9 +1465,11 @@ function renderGuide(guide) {
   }
 
   if (guide.prerequisites?.length) {
-    parts.push(`<h2>Prerequisites</h2><ul>${
+    bodyParts.push(`<h2>Prerequisites</h2><ul>${
       guide.prerequisites.map((p) => `
-        <li>${nodeLink(p.node["/"])}${
+        <li>${
+        nodeLink(p.node["/"], titleForIncluded(includedById, p.node["/"]))
+      }${
         p.required_depth
           ? ` <span class="tag">requires ${esc(p.required_depth)}</span>`
           : ""
@@ -1345,7 +1486,7 @@ function renderGuide(guide) {
         ? "Demonstrated"
         : "Attested";
       const body = s.body ?? {};
-      parts.push(`
+      bodyParts.push(`
         <h2 id="guide-sec-${i + 1}">${esc(s.heading)}${
         s.depth ? ` <span class="tag">${esc(s.depth)}</span>` : ""
       }</h2>
@@ -1354,22 +1495,22 @@ function renderGuide(guide) {
         esc(type)
       } · ${esc(s.verification?.result ?? "unverified")}</span></p>`);
       if (body.explanation) {
-        parts.push(
+        bodyParts.push(
           body.explanation.split(/\n\n+/).map((p) => `<p>${esc(p)}</p>`).join(
             "",
           ),
         );
       }
-      if (body.steps?.length) parts.push(renderSteps(body.steps));
+      if (body.steps?.length) bodyParts.push(renderSteps(body.steps));
       if (body.code) {
-        parts.push(
+        bodyParts.push(
           `<h3>Implementation</h3>${
             renderCode(body.code, `guide-sec-${i + 1}`)
           }`,
         );
       }
       if (body.example) {
-        parts.push(
+        bodyParts.push(
           `<div class="callout example"><strong>Example</strong><p>${
             esc(body.example)
           }</p></div>`,
@@ -1378,21 +1519,21 @@ function renderGuide(guide) {
     }
   }
 
-  parts.push(renderCalloutList(guide.caveats, "warning", "Caveats"));
-  parts.push(renderReferences(guide.references));
+  bodyParts.push(renderCalloutList(guide.caveats, "warning", "Caveats"));
+  bodyParts.push(renderReferences(guide.references));
 
   if (guide.tags?.length) {
-    parts.push(
+    bodyParts.push(
       `<h2>Tags</h2><div class="row-tags">${
         guide.tags.map((t) => `<span class="tag">${esc(t)}</span>`).join("")
       }</div>`,
     );
   }
 
-  return parts.join("");
+  return { toc: tocParts.join(""), body: bodyParts.join("") };
 }
 
-function renderVerification(verification) {
+function renderVerification(verification, includedById = new Map()) {
   const target = verification.target ?? {};
   const execution = verification.execution ?? {};
   const suite = execution.test_suite ?? {};
@@ -1424,8 +1565,22 @@ function renderVerification(verification) {
 
   return `
     <dl class="rows">
-      <dt>Problem</dt><dd>${cidLinkOrText(target.problem_id?.["/"])}</dd>
-      <dt>Solution</dt><dd>${cidLinkOrText(target.solution_id?.["/"])}</dd>
+      <dt>Problem</dt><dd>${
+    target.problem_id?.["/"]
+      ? nodeLink(
+        target.problem_id["/"],
+        titleForIncluded(includedById, target.problem_id["/"]),
+      )
+      : "—"
+  }</dd>
+      <dt>Solution</dt><dd>${
+    target.solution_id?.["/"]
+      ? nodeLink(
+        target.solution_id["/"],
+        titleForIncluded(includedById, target.solution_id["/"]),
+      )
+      : "—"
+  }</dd>
       <dt>Playground</dt><dd>${esc(execution.playground ?? "—")}</dd>
       <dt>Environment hash</dt><dd class="mono">${
     esc(execution.environment_hash ?? "—")
@@ -1780,12 +1935,133 @@ function renderBlueprint(blueprint, includedById) {
   }`;
 }
 
+/* ---------- dashboard ---------- */
+
+function dashboardBarHtml(count, max) {
+  const pct = max > 0 ? Math.round((count / max) * 100) : 0;
+  return `<div class="dash-bar-track"><div class="dash-bar-fill" style="width:${pct}%"></div></div>`;
+}
+
+async function renderDashboard() {
+  const token = ++renderToken;
+  pagination.hidden = true;
+  view.innerHTML = `
+    <section class="page-head">
+      <div>
+        <h1>Dashboard</h1>
+        <p class="blurb">Overview of all knowledge in the Corpus.</p>
+      </div>
+    </section>
+    <div class="dash-grid">
+      <div class="dash-card"><h3>Loading…</h3></div>
+    </div>`;
+
+  try {
+    await fetchCounts();
+    if (token !== renderToken) return;
+
+    const types = COLLECTIONS.filter((c) => c.id !== "all");
+    const maxCount = Math.max(...types.map((t) => countValue(t.id)), 1);
+
+    const typeRows = types.map((t) => {
+      const count = countValue(t.id);
+      return `
+        <div class="dash-type-row">
+          <span class="dash-type-icon ${
+        TYPE_ICON[t.id] ?? "info"
+      }" style="color:var(--${
+        t.id === "problems"
+          ? "bad"
+          : t.id === "recipes"
+          ? "accent"
+          : t.id === "guides"
+          ? "ok"
+          : t.id === "comparisons"
+          ? "warn"
+          : "text-secondary"
+      })">${icon(TYPE_ICON[t.id] ?? "info")}</span>
+          <span class="dash-type-name">${esc(t.label)}</span>
+          <span class="dash-type-count mono">${count}</span>
+          ${dashboardBarHtml(count, maxCount)}
+        </div>`;
+    }).join("");
+
+    const body = await api(`/nodes?sort=-created_at&page[limit]=8`);
+    if (token !== renderToken) return;
+
+    const recentRows = (body.data ?? []).map((r) => {
+      const t = typeOf(r);
+      const title = titleOf(r) ?? "Untitled";
+      return `
+        <a class="dash-recent-row" href="#/nodes/${esc(r.id)}">
+          <span class="dash-recent-icon" style="color:var(--${
+        t === "problems"
+          ? "bad"
+          : t === "recipes"
+          ? "accent"
+          : t === "guides"
+          ? "ok"
+          : t === "comparisons"
+          ? "warn"
+          : "text-secondary"
+      })">${icon(TYPE_ICON[t] ?? "info")}</span>
+          <span class="dash-recent-body">
+            <span class="dash-recent-title">${esc(title)}</span>
+            <span class="dash-recent-meta mono">${esc(t)} · ${
+        esc(fmtDate(r.attributes?.meta?.created_at))
+      }</span>
+          </span>
+          <span class="dash-recent-pill">${
+        pill(r.attributes?.meta?.effective_status ?? "draft")
+      }</span>
+        </a>`;
+    }).join("");
+
+    view.innerHTML = `
+      <section class="page-head">
+        <div>
+          <h1>Dashboard</h1>
+          <p class="blurb">Overview of all knowledge in the Corpus.</p>
+        </div>
+        ${chipsHtml()}
+      </section>
+      <div class="dash-grid">
+        <div class="dash-card dash-types">
+          <h3>Nodes by type</h3>
+          ${typeRows}
+        </div>
+        <div class="dash-card dash-recent">
+          <h3>Recent activity</h3>
+          ${
+      recentRows || '<p style="color:var(--text-muted)">No nodes yet.</p>'
+    }
+        </div>
+      </div>`;
+
+    bindBrowseControls();
+  } catch (err) {
+    if (token !== renderToken) return;
+    view.innerHTML = `
+      <section class="page-head">
+        <div><h1>Dashboard</h1></div>
+      </section>
+      <div class="error-box">
+        ${icon("error")}
+        <div><p style="font-weight:600">Could not load dashboard</p><p>${
+      esc(err.message)
+    }</p></div>
+      </div>`;
+  }
+}
+
 /* ---------- routing ---------- */
 
 function render() {
   const hash = location.hash || "#/";
   if (hash.startsWith("#/nodes/")) {
     renderDetail(hash.slice("#/nodes/".length));
+  } else if (hash === "#/dashboard") {
+    renderDashboard();
   } else {
     renderBrowse();
   }

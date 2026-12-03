@@ -313,7 +313,9 @@ export class SqliteNodeStore implements NodeStore {
       if (!solution) {
         throw new InvalidNodeError("target solution does not exist in index");
       }
-      if (solution.author_public_key === receipt.corpus.attribution.public_key) {
+      if (
+        solution.author_public_key === receipt.corpus.attribution.public_key
+      ) {
         throw new InvalidNodeError(
           "verifier must not verify their own solution",
         );

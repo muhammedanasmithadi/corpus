@@ -259,6 +259,17 @@ export function createApp(
     },
     {
       method: "GET",
+      gate: "none",
+      pattern: pattern("/feed.xml"),
+      handler: (_request, _groups, baseUrl) =>
+        buildRssFeed(store, baseUrl).then((xml) =>
+          new Response(xml, {
+            headers: { "Content-Type": "application/rss+xml; charset=utf-8" },
+          })
+        ),
+    },
+    {
+      method: "GET",
       gate: "accept",
       pattern: pattern("/"),
       handler: (_request, _groups, baseUrl) =>
@@ -840,16 +851,16 @@ export function createApp(
     }
     const nodeType = indexed.node.corpus.node_type;
     const forwardNames = registry[nodeType].relationshipNames;
-    const reverseNames = registry[nodeType].reverseRelationships?.map((r) =>
-      r.name
-    ) ?? [];
+    const reverseNames =
+      registry[nodeType].reverseRelationships?.map((r) => r.name) ?? [];
     const validNames = new Set([...forwardNames, ...reverseNames]);
     if (!validNames.has(name)) {
       return jsonResponse(
         errorDocument([{
           status: "404",
           title: "not found",
-          detail: `The relationship "${name}" does not exist for this node type.`,
+          detail:
+            `The relationship "${name}" does not exist for this node type.`,
         }]),
         404,
       );
@@ -1267,6 +1278,51 @@ export function createApp(
       }),
     );
   }
+}
+
+async function buildRssFeed(
+  store: NodeStore,
+  baseUrl: string,
+): Promise<string> {
+  const result = await store.search({
+    filter: {},
+    search: "",
+    sort: "-created_at",
+    limit: 50,
+    offset: 0,
+  });
+  const items = result.data.map((node: IndexedNode) => {
+    const type = node.node_type;
+    const title = node.title ?? `${type} ${node.cid.slice(0, 12)}`;
+    const link = `${baseUrl}/nodes/${node.cid}`;
+    const pubDate = new Date(node.created_at).toUTCString();
+    const typeUpper = type.charAt(0).toUpperCase() + type.slice(1);
+    return `    <item>
+      <title>${escXml(title)}</title>
+      <link>${escXml(link)}</link>
+      <guid>${escXml(link)}</guid>
+      <category>${escXml(typeUpper)}</category>
+      <pubDate>${pubDate}</pubDate>
+    </item>`;
+  }).join("\n");
+
+  return `<?xml version="1.0" encoding="UTF-8"?>
+<rss version="2.0" xmlns:atom="http://www.w3.org/2005/Atom">
+  <channel>
+    <title>Corpus</title>
+    <link>${escXml(baseUrl)}</link>
+    <description>Signed, content-addressed library of software engineering problems, fixes, and verification receipts.</description>
+    <atom:link href="${
+    escXml(baseUrl)
+  }/feed.xml" rel="self" type="application/rss+xml"/>
+${items}
+  </channel>
+</rss>`;
+}
+
+function escXml(s: string): string {
+  return s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;");
 }
 
 export interface StartServerOptions {
